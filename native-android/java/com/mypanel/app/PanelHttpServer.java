@@ -391,7 +391,7 @@ public final class PanelHttpServer {
         // --- Telegram ---
         if ("GET".equals(method) && "/api/telegram/status".equals(pathname)) {
             JSONObject tg = getAppliedSettings().getJSONObject("telegram");
-            JSONArray posts = db.queryJsonArray("SELECT id, channel_id as channelId, telegram_message_id as telegramMessageId, distribution_mode as distributionMode, caption_preview as captionPreview, publish_status as publishStatus, error_message as errorMessage, published_at as publishedAt FROM telegram_posts ORDER BY published_at DESC LIMIT 40");
+            JSONArray posts = db.queryJsonArray("SELECT p.id, p.channel_id as channelId, p.telegram_message_id as telegramMessageId, p.distribution_mode as distributionMode, COALESCE(m.short_url, '') as shortUrl, COALESCE(u.platform, 'web') as platform, COALESCE(u.title, '') as title, p.caption_preview as captionPreview, p.publish_status as publishStatus, p.error_message as errorMessage, p.published_at as publishedAt FROM telegram_posts p LEFT JOIN monetized_links m ON p.monetized_link_id = m.id LEFT JOIN url_submissions u ON p.submission_id = u.id ORDER BY p.published_at DESC LIMIT 40");
             sendJson(out, 200, new JSONObject()
                     .put("hasBotToken", !tg.optString("botTokenEnc", "").isEmpty())
                     .put("pollingEnabled", tg.optBoolean("pollingEnabled", false))
@@ -431,17 +431,31 @@ public final class PanelHttpServer {
                 throw new IllegalArgumentException("Telegram getMe failed: " + meResp.optString("description", "unknown error"));
             }
             String username = meResp.getJSONObject("result").optString("username", "");
+            String chId = tg.optString("mainChannelId", "").trim();
+            boolean mainOk = false;
+            String mainNote = "Main Channel ID not set";
+            if (!chId.isEmpty()) {
+                try {
+                    JSONObject chResp = httpGetJson("https://api.telegram.org/bot" + token + "/getChat?chat_id=" + URLEncoder.encode(chId, "UTF-8"));
+                    mainOk = chResp.optBoolean("ok", false);
+                    mainNote = mainOk
+                            ? "Connected to " + chResp.getJSONObject("result").optString("title", chId)
+                            : "Channel unreachable: " + chResp.optString("description", "check bot admin rights");
+                } catch (Exception ex) {
+                    mainNote = "Channel check error: " + ex.getMessage();
+                }
+            }
             sendJson(out, 200, new JSONObject()
                     .put("ok", true)
                     .put("botUsername", username)
-                    .put("mainChannelOk", !tg.optString("mainChannelId", "").isEmpty())
-                    .put("mainChannelNote", tg.optString("mainChannelId", "").isEmpty() ? "Main Channel ID not set" : "Main Channel ID configured")
+                    .put("mainChannelOk", mainOk)
+                    .put("mainChannelNote", mainNote)
                     .toString(), origin);
             return;
         }
 
         if ("POST".equals(method) && "/api/telegram/poll-once".equals(pathname)) {
-            JSONObject res = pollTelegramUpdatesOnce();
+            JSONObject res = pollTelegramUpdatesOnce(true);
             sendJson(out, 200, res.toString(), origin);
             return;
         }
@@ -792,11 +806,14 @@ public final class PanelHttpServer {
         sendJson(out, 404, new JSONObject().put("error", "ERR_NOT_FOUND: Unknown endpoint " + method + " " + pathname).toString(), origin);
     }
 
-    public JSONObject pollTelegramUpdatesOnce() {
+    public JSONObject pollTelegramUpdatesOnce(boolean forceManual) {
         int processed = 0;
         int rejected = 0;
         try {
             JSONObject tg = getAppliedSettings().getJSONObject("telegram");
+            if (!forceManual && !tg.optBoolean("pollingEnabled", false)) {
+                return new JSONObject().put("processed", 0).put("rejected", 0);
+            }
             String token = storage.decryptSecret(tg.optString("botTokenEnc", ""));
             if (token.isEmpty()) return new JSONObject().put("processed", 0).put("rejected", 0);
             int offset = tg.optInt("lastUpdateOffset", 0);
@@ -831,7 +848,8 @@ public final class PanelHttpServer {
                 Matcher m = Pattern.compile("https?://[^\\s]+", Pattern.CASE_INSENSITIVE).matcher(text);
                 if (m.find()) {
                     JSONObject proc = processUrlSubmission(m.group(), text, partnerId);
-                    if ("MONETIZED_READY".equals(proc.optString("status"))) processed++;
+                    String st = proc.optString("status");
+                    if ("MONETIZED_READY".equals(st) || "PUBLISHED".equals(st)) processed++;
                 }
             }
             if (maxOffset > offset) {
@@ -853,10 +871,10 @@ public final class PanelHttpServer {
             return new JSONObject().put("status", "DUPLICATE_SKIPPED");
         }
         String platform = detectPlatform(canonical);
-        String title = fallbackCaption != null && !fallbackCaption.trim().isEmpty()
-                ? fallbackCaption.split("\\r?\\n")[0].replaceAll("https?://\\S+", "").trim()
-                : "";
-        if (title.isEmpty()) title = "New Video (" + platform.toUpperCase(Locale.US) + ")";
+        String[] meta = extractTitleAndDesc(canonical, platform, fallbackCaption);
+        String title = meta[0];
+        String desc = meta[1];
+        String metaSource = meta[2];
 
         String subId = PanelDatabase.uuid();
         ContentValues cv = new ContentValues();
@@ -867,28 +885,147 @@ public final class PanelHttpServer {
         cv.put("url_sha256", sha);
         cv.put("platform", platform);
         cv.put("title", title);
-        cv.put("metadata_source", "partner_fallback");
+        cv.put("description", desc);
+        cv.put("metadata_source", metaSource);
         cv.put("status", "VALIDATED");
         cv.put("created_at", PanelDatabase.nowIso());
         db.getWritableDatabase().insert("url_submissions", null, cv);
 
+        if (partnerId != null) {
+            db.getWritableDatabase().execSQL("UPDATE partners SET submission_count = submission_count + 1, updated_at = ? WHERE id = ?", new String[]{PanelDatabase.nowIso(), partnerId});
+        }
+
         JSONObject shortRes = shortenWithProvider("shrtfly-default", canonical);
+        String shortUrl = shortRes.getString("shortUrl");
         String linkId = PanelDatabase.uuid();
         ContentValues lcv = new ContentValues();
         lcv.put("id", linkId);
         lcv.put("submission_id", subId);
         lcv.put("provider_id", "shrtfly-default");
         lcv.put("target_url", canonical);
-        lcv.put("short_url", shortRes.getString("shortUrl"));
+        lcv.put("short_url", shortUrl);
         lcv.put("is_dry_run", shortRes.getBoolean("isDryRun") ? 1 : 0);
         lcv.put("status", "ACTIVE");
         lcv.put("created_at", PanelDatabase.nowIso());
         db.getWritableDatabase().insert("monetized_links", null, lcv);
 
+        String finalStatus = "MONETIZED_READY";
+        JSONObject tg = getAppliedSettings().getJSONObject("telegram");
+        String botToken = storage.decryptSecret(tg.optString("botTokenEnc", ""));
+        String mainChannelId = tg.optString("mainChannelId", "").trim();
+        boolean autoPub = tg.optBoolean("autoPublishEnabled", true);
+
+        if (autoPub && !botToken.isEmpty() && !mainChannelId.isEmpty()) {
+            String tpl = tg.optString("postTemplate", "🎬 {title}\n\n🔗 Watch Video: {short_url}");
+            String caption = tpl.replace("{title}", title).replace("{short_url}", shortUrl);
+            if (!desc.isEmpty() && !caption.contains(desc)) {
+                caption = caption + "\n\n" + desc;
+            }
+            if (caption.length() > 1024) caption = caption.substring(0, 1020) + "...";
+
+            String postId = PanelDatabase.uuid();
+            String distMode = tg.optString("distributionMode", "hybrid");
+            long sentMsgId = 0;
+            String pubStatus = "FAILED";
+            String pubErr = "";
+            try {
+                JSONObject tgPayload = new JSONObject()
+                        .put("chat_id", mainChannelId)
+                        .put("text", caption)
+                        .put("disable_web_page_preview", false);
+                JSONObject tgResp = httpPostJson("https://api.telegram.org/bot" + botToken + "/sendMessage", tgPayload);
+                if (tgResp.optBoolean("ok", false)) {
+                    pubStatus = "PUBLISHED";
+                    finalStatus = "PUBLISHED";
+                    if (tgResp.optJSONObject("result") != null) {
+                        sentMsgId = tgResp.getJSONObject("result").optLong("message_id", 0);
+                    }
+                } else {
+                    pubErr = tgResp.optString("description", "Telegram sendMessage rejected");
+                    finalStatus = "PUBLISH_FAILED";
+                }
+            } catch (Exception ex) {
+                pubErr = ex.getMessage() != null ? ex.getMessage() : "Telegram network error";
+                finalStatus = "PUBLISH_FAILED";
+            }
+
+            ContentValues pcv = new ContentValues();
+            pcv.put("id", postId);
+            pcv.put("submission_id", subId);
+            pcv.put("monetized_link_id", linkId);
+            pcv.put("channel_id", mainChannelId);
+            if (sentMsgId > 0) pcv.put("telegram_message_id", sentMsgId);
+            pcv.put("distribution_mode", distMode);
+            pcv.put("caption_preview", caption);
+            pcv.put("publish_status", pubStatus);
+            pcv.put("error_message", pubErr);
+            pcv.put("published_at", PanelDatabase.nowIso());
+            db.getWritableDatabase().insert("telegram_posts", null, pcv);
+            db.recordAudit("TELEGRAM", "publish_main_channel", mainChannelId, pubStatus, "PUBLISHED".equals(pubStatus) ? "INFO" : "ERROR", "worker", null);
+        }
+
         ContentValues ucv = new ContentValues();
-        ucv.put("status", "MONETIZED_READY");
+        ucv.put("status", finalStatus);
         db.getWritableDatabase().update("url_submissions", ucv, "id = ?", new String[]{subId});
-        return new JSONObject().put("status", "MONETIZED_READY").put("shortUrl", shortRes.getString("shortUrl"));
+        return new JSONObject().put("status", finalStatus).put("shortUrl", shortUrl);
+    }
+
+    private String[] extractTitleAndDesc(String urlStr, String platform, String fallbackCaption) {
+        String title = "";
+        String desc = "";
+        String source = "partner_fallback";
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setConnectTimeout(3500);
+            conn.setReadTimeout(4500);
+            conn.setRequestProperty("User-Agent", "MY-PANEL-MetadataBot/2.0");
+            conn.setInstanceFollowRedirects(false);
+            String ct = conn.getContentType();
+            if (conn.getResponseCode() < 400 && ct != null && ct.toLowerCase(Locale.US).contains("text/html")) {
+                InputStream in = conn.getInputStream();
+                ByteArrayOutputStream bufOut = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int total = 0;
+                int n;
+                while (total < 160000 && (n = in.read(buf)) > 0) {
+                    bufOut.write(buf, 0, n);
+                    total += n;
+                }
+                String html = bufOut.toString("UTF-8");
+                title = matchHtmlMeta(html, "og:title");
+                if (title.isEmpty()) title = matchTitleTag(html);
+                desc = matchHtmlMeta(html, "og:description");
+                if (!title.isEmpty()) source = "extracted";
+            }
+        } catch (Throwable ignored) {
+        }
+        if (title.isEmpty()) {
+            if (fallbackCaption != null && !fallbackCaption.trim().isEmpty()) {
+                for (String line : fallbackCaption.split("\\r?\\n")) {
+                    String cleaned = line.replaceAll("https?://\\S+", "").trim();
+                    if (!cleaned.isEmpty()) {
+                        title = cleaned;
+                        break;
+                    }
+                }
+            }
+            if (title.isEmpty()) title = "New Video (" + platform.toUpperCase(Locale.US) + ")";
+        }
+        if (title.length() > 180) title = title.substring(0, 180);
+        if (desc.length() > 400) desc = desc.substring(0, 400);
+        return new String[]{title, desc, source};
+    }
+
+    private static String matchHtmlMeta(String html, String propName) {
+        Matcher m1 = Pattern.compile("<meta[^>]+(?:property|name)=[\"']" + Pattern.quote(propName) + "[\"'][^>]+content=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+        if (m1.find()) return m1.group(1).trim();
+        Matcher m2 = Pattern.compile("<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+(?:property|name)=[\"']" + Pattern.quote(propName) + "[\"']", Pattern.CASE_INSENSITIVE).matcher(html);
+        return m2.find() ? m2.group(1).trim() : "";
+    }
+
+    private static String matchTitleTag(String html) {
+        Matcher m = Pattern.compile("<title[^>]*>([^<]+)</title>", Pattern.CASE_INSENSITIVE).matcher(html);
+        return m.find() ? m.group(1).trim() : "";
     }
 
     private JSONObject shortenWithProvider(String providerId, String targetUrl) throws Exception {
@@ -1201,6 +1338,25 @@ public final class PanelHttpServer {
         conn.setConnectTimeout(7000);
         conn.setReadTimeout(10000);
         conn.setRequestMethod("GET");
+        InputStream stream = conn.getResponseCode() < 400 ? conn.getInputStream() : conn.getErrorStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int n;
+        while (stream != null && (n = stream.read(buf)) > 0) out.write(buf, 0, n);
+        return new JSONObject(out.toString("UTF-8"));
+    }
+
+    private static JSONObject httpPostJson(String urlStr, JSONObject payload) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(7000);
+        conn.setReadTimeout(10000);
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        byte[] reqBytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(reqBytes);
+        }
         InputStream stream = conn.getResponseCode() < 400 ? conn.getInputStream() : conn.getErrorStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];

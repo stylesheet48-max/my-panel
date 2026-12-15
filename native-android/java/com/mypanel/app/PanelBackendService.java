@@ -61,7 +61,7 @@ public final class PanelBackendService extends Service {
                 workerScheduler.scheduleWithFixedDelay(() -> {
                     try {
                         if (httpServer != null && httpServer.isRunning()) {
-                            httpServer.pollTelegramUpdatesOnce();
+                            httpServer.pollTelegramUpdatesOnce(false);
                         }
                     } catch (Throwable ignored) {
                     }
