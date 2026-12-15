@@ -1,0 +1,7 @@
+nodeLinker: hoisted
+symlink: false
+packageImportMethod: copy
+onlyBuiltDependencies:
+  - esbuild
+allowBuilds:
+  esbuild: true

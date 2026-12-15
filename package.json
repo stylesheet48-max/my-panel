@@ -1,0 +1,36 @@
+{
+  "name": "my-panel",
+  "version": "2.0.0",
+  "private": false,
+  "license": "MIT",
+  "description": "Self-hosted Video Management & Link Monetization Platform for Android Termux (YouTube Private + Telegram Automation)",
+  "type": "module",
+  "scripts": {
+    "build:frontend": "node scripts/build-client.mjs",
+    "build:backend": "node scripts/build-server.mjs",
+    "build:worker": "node scripts/build-worker.mjs",
+    "build": "pnpm build:frontend && pnpm build:backend && pnpm build:worker",
+    "start:backend": "node dist/server.mjs",
+    "start:frontend": "node dist/frontend.mjs",
+    "start:worker": "node dist/worker.mjs",
+    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "@fontsource/inter": "^5.1.1",
+    "lucide-react": "^0.475.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "esbuild-wasm": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  }
+}

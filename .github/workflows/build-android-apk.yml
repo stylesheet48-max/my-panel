@@ -1,0 +1,51 @@
+name: Build MY PANEL Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Typecheck & build web & server bundles
+        run: pnpm typecheck && pnpm build
+      - name: Add & sync Capacitor Android platform
+        run: |
+          if [ ! -d "android" ]; then
+            pnpm exec cap add android
+          fi
+          pnpm exec cap sync android
+          python3 -c '
+          from pathlib import Path
+          m = Path("android/app/src/main/AndroidManifest.xml")
+          txt = m.read_text()
+          if "usesCleartextTraffic" not in txt:
+            txt = txt.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\"", 1)
+            m.write_text(txt)
+          '
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-panel-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
