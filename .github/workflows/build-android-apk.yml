@@ -30,15 +30,8 @@ jobs:
           if [ ! -d "android" ]; then
             pnpm exec cap add android
           fi
+          node scripts/apply-native-android.mjs
           pnpm exec cap sync android
-          python3 -c '
-          from pathlib import Path
-          m = Path("android/app/src/main/AndroidManifest.xml")
-          txt = m.read_text()
-          if "usesCleartextTraffic" not in txt:
-            txt = txt.replace("<application", "<application\n        android:usesCleartextTraffic=\"true\"", 1)
-            m.write_text(txt)
-          '
       - name: Build Debug APK
         run: |
           cd android

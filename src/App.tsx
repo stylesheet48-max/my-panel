@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Menu, Layers, Volume2, VolumeX, LogOut, Lock, CheckCircle2, AlertTriangle, Info, Smartphone } from 'lucide-react';
+import { Bell, Menu, Layers, Volume2, VolumeX, LogOut, Lock, CheckCircle2, AlertTriangle, Info, Smartphone, Server, X } from 'lucide-react';
+import { AutoSetupWizard } from './components/AutoSetupWizard';
+import { isNativeAndroidApp, nativeAndroid } from './utils/nativeAndroid';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -101,6 +103,10 @@ export const App: React.FC = () => {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
+  const [isNativeApp, setIsNativeApp] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [serverReady, setServerReady] = useState(false);
+  const [setupTick, setSetupTick] = useState(0);
 
   const notify = useCallback((kind: 'success' | 'error' | 'info', title: string, detail?: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -136,7 +142,17 @@ export const App: React.FC = () => {
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
     const standalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+    const nativeApp = isNativeAndroidApp();
     setIsStandalone(Boolean(standalone));
+    setIsNativeApp(nativeApp);
+    if (nativeApp && nativeAndroid.isAvailable()) {
+      void nativeAndroid.getStatus().then((st) => {
+        setServerReady(st.foregroundServiceRunning);
+        if (!st.foregroundServiceRunning || !st.notificationsGranted || !st.storageGranted) {
+          setSetupOpen(true);
+        }
+      });
+    }
     window.addEventListener('popstate', onPop);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     return () => {
@@ -306,7 +322,30 @@ export const App: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
-                  {!isStandalone && (
+                  {isNativeApp && (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ minHeight: 34, padding: '6px 10px', fontSize: '0.76rem' }}
+                      onClick={() => {
+                        sound.tap();
+                        setSetupOpen(true);
+                      }}
+                      aria-label="Local Backend & Permissions"
+                      title="Local Server & Permissions"
+                    >
+                      <Server size={14} color={serverReady ? '#059669' : '#d97706'} />
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 9999,
+                          background: serverReady ? '#10b981' : '#f59e0b',
+                        }}
+                      />
+                    </button>
+                  )}
+                  {!isStandalone && !isNativeApp && (
                     <button
                       type="button"
                       className="btn btn-primary"
@@ -393,45 +432,103 @@ export const App: React.FC = () => {
                   )}
 
                   {notifOpen && (
-                    <div className="notif-popover animate-enter" role="dialog" aria-label="Notifications">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                        <strong style={{ fontSize: '0.88rem' }}>Notifications</strong>
-                        {notifications.length > 0 && (
-                          <button
-                            type="button"
-                            className="btn"
-                            style={{ minHeight: 26, padding: '3px 8px', fontSize: '0.72rem' }}
-                            onClick={() => setNotifications([])}
-                          >
-                            Clear
-                          </button>
+                    <div
+                      className="notif-popover animate-enter"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Notifications"
+                      onClick={() => setNotifOpen(false)}
+                    >
+                      <div className="notif-sheet" onClick={(e) => e.stopPropagation()}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span className="icon-pill-sm" style={{ background: 'rgba(236,72,153,0.16)', color: '#db2777' }}>
+                              <Bell size={14} />
+                            </span>
+                            <strong style={{ fontSize: '0.96rem' }}>Notifications ({notifications.length})</strong>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            {notifications.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.75rem' }}
+                                onClick={() => setNotifications([])}
+                              >
+                                Clear All
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ minHeight: 30, padding: '4px 8px' }}
+                              onClick={() => setNotifOpen(false)}
+                              aria-label="Close notifications"
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        </div>
+                        {notifications.length === 0 ? (
+                          <div className="glass-subcard" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', textAlign: 'center', padding: 18 }}>
+                            No alerts or notifications right now.
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '60dvh', overflowY: 'auto' }}>
+                            {notifications.map((n) => (
+                              <div
+                                key={n.id}
+                                className="glass-subcard"
+                                style={{
+                                  padding: 10,
+                                  background:
+                                    n.kind === 'error'
+                                      ? 'rgba(254, 242, 242, 0.96)'
+                                      : n.kind === 'success'
+                                      ? 'rgba(236, 253, 245, 0.96)'
+                                      : 'rgba(248, 250, 252, 0.96)',
+                                  borderColor:
+                                    n.kind === 'error'
+                                      ? 'rgba(239, 68, 68, 0.28)'
+                                      : n.kind === 'success'
+                                      ? 'rgba(16, 185, 129, 0.28)'
+                                      : 'rgba(148, 163, 184, 0.28)',
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                  <span style={{ fontWeight: 700, fontSize: '0.82rem' }}>{n.title}</span>
+                                  <span className={`badge ${n.kind === 'error' ? 'badge-err' : n.kind === 'success' ? 'badge-ok' : 'badge-neutral'}`}>
+                                    {n.kind}
+                                  </span>
+                                </div>
+                                {n.detail && <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 3 }}>{n.detail}</div>}
+                                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: 3 }}>{n.time}</div>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </div>
-                      {notifications.length === 0 ? (
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', padding: '8px 0' }}>
-                          No recent alerts in this session.
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
-                          {notifications.map((n) => (
-                            <div key={n.id} className="glass-subcard" style={{ padding: 8 }}>
-                              <div style={{ fontWeight: 600, fontSize: '0.78rem' }}>{n.title}</div>
-                              {n.detail && <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{n.detail}</div>}
-                              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: 2 }}>{n.time}</div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>
               </header>
 
-              <main className="workspace-scroll">{renderPage()}</main>
+              <main className="workspace-scroll" key={setupTick}>{renderPage()}</main>
             </div>
           </div>
         </div>
       )}
+
+      <AutoSetupWizard
+        open={setupOpen}
+        onClose={() => setSetupOpen(false)}
+        onReady={() => {
+          setServerReady(true);
+          setSetupTick((n) => n + 1);
+          void refreshBootstrap();
+          notify('success', 'In-App Backend & Worker Running', 'Local server active on 127.0.0.1:4000');
+        }}
+      />
 
       {installModalOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Install MY PANEL App">
@@ -479,7 +576,7 @@ export const App: React.FC = () => {
         <div
           style={{
             position: 'fixed',
-            top: 66,
+            top: 'max(76px, calc(68px + env(safe-area-inset-top)))',
             right: 14,
             zIndex: 90,
             display: 'flex',
@@ -496,6 +593,7 @@ export const App: React.FC = () => {
               className="glass-card animate-enter"
               style={{
                 padding: '10px 12px',
+                background: 'rgba(255, 255, 255, 0.96)',
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: 8,

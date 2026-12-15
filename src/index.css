@@ -447,14 +447,14 @@ body {
   box-shadow: 0 8px 18px -6px var(--accent-glow);
 }
 
-/* Main Workspace Outer Wrapper */
+/* Main Workspace Outer Wrapper with Android Safe-Area Insets */
 .main-area {
   flex: 1;
   min-width: 0;
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding: 10px 12px;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   overflow: hidden;
 }
 
@@ -529,18 +529,30 @@ body {
 }
 
 .notif-popover {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  width: min(330px, calc(100vw - 24px));
-  border-radius: var(--radius-lg);
-  padding: 14px;
-  background: var(--glass-bg-strong);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 22px 48px -12px rgba(15, 23, 42, 0.25);
-  z-index: 55;
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: grid;
+  place-items: start center;
+  padding: max(18px, calc(12px + env(safe-area-inset-top))) 14px max(18px, env(safe-area-inset-bottom));
+}
+
+.notif-sheet {
+  width: 100%;
+  max-width: 440px;
+  border-radius: var(--radius-xl);
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1.5px solid rgba(255, 255, 255, 1);
+  box-shadow: 0 28px 64px -12px rgba(15, 23, 42, 0.35);
+}
+
+[data-color-mode='dark'] .notif-sheet {
+  background: rgba(15, 23, 42, 0.98);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 .settings-layout {
@@ -883,7 +895,7 @@ body {
   }
 
   .main-area {
-    padding: 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   }
 
   .layer-1-frame {
