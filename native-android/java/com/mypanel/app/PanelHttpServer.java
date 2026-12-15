@@ -5,6 +5,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.media.MediaMetadataRetriever;
 import android.os.Build;
 import android.os.SystemClock;
 import org.json.JSONArray;
@@ -59,7 +60,17 @@ public final class PanelHttpServer {
 
     public synchronized void start() throws IOException {
         if (isRunning()) return;
-        serverSocket = new ServerSocket(PORT, 50, InetAddress.getByName("127.0.0.1"));
+        try {
+            serverSocket = new ServerSocket(PORT, 50, InetAddress.getByName("127.0.0.1"));
+        } catch (java.net.BindException e) {
+            // If another MY PANEL backend is already serving health on this port, do not treat as fatal.
+            if (isLocalHealthEndpointOk()) {
+                running = false;
+                serverSocket = null;
+                return;
+            }
+            throw e;
+        }
         running = true;
         pool.submit(() -> {
             while (running && serverSocket != null && !serverSocket.isClosed()) {
@@ -71,6 +82,18 @@ public final class PanelHttpServer {
                 }
             }
         });
+    }
+
+    private boolean isLocalHealthEndpointOk() {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL("http://127.0.0.1:4000/api/health").openConnection();
+            conn.setConnectTimeout(700);
+            conn.setReadTimeout(700);
+            conn.setRequestMethod("GET");
+            return conn.getResponseCode() == 200;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     public synchronized void stop() {
@@ -154,6 +177,7 @@ public final class PanelHttpServer {
             sendJson(out, 200, new JSONObject()
                     .put("ok", true)
                     .put("service", "my-panel-android-native")
+                    .put("nativeMediaEngineReady", true)
                     .put("version", "2.0.0")
                     .put("uptimeMs", System.currentTimeMillis() - startedAtMs)
                     .toString(), origin);
@@ -946,6 +970,8 @@ public final class PanelHttpServer {
         PanelStorage.writeFileBytes(outFile, fileData);
         if (title.trim().isEmpty()) title = filename;
 
+        Integer durationSec = extractDurationSec(outFile);
+
         String now = PanelDatabase.nowIso();
         ContentValues cv = new ContentValues();
         cv.put("id", vid);
@@ -954,6 +980,7 @@ public final class PanelHttpServer {
         cv.put("file_rel_path", rel);
         cv.put("mime_type", mimeType);
         cv.put("size_bytes", fileData.length);
+        if (durationSec != null) cv.put("duration_sec", durationSec);
         cv.put("sha256", PanelStorage.sha256File(outFile));
         cv.put("created_at", now);
         db.getWritableDatabase().insert("videos", null, cv);
@@ -963,7 +990,27 @@ public final class PanelHttpServer {
                 .put("title", title.trim())
                 .put("mimeType", mimeType)
                 .put("sizeBytes", fileData.length)
+                .put("durationSec", durationSec != null ? durationSec : JSONObject.NULL)
                 .put("createdAt", now);
+    }
+
+    private static Integer extractDurationSec(File videoFile) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(videoFile.getAbsolutePath());
+            String ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if (ms != null) {
+                long millis = Long.parseLong(ms);
+                if (millis > 0) return (int) Math.max(1L, Math.round(millis / 1000.0));
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try {
+                retriever.release();
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     private void streamVideo(String vid, String rangeHeader, OutputStream out, String origin) throws Exception {

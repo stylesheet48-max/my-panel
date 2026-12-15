@@ -105,6 +105,7 @@ export const App: React.FC = () => {
   const [isStandalone, setIsStandalone] = useState(false);
   const [isNativeApp, setIsNativeApp] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [bootComplete, setBootComplete] = useState(() => !isNativeAndroidApp());
   const [serverReady, setServerReady] = useState(false);
   const [setupTick, setSetupTick] = useState(0);
 
@@ -135,7 +136,6 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void refreshBootstrap();
     const onPop = () => setRoute(pathToRoute(window.location.pathname));
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -148,10 +148,16 @@ export const App: React.FC = () => {
     if (nativeApp && nativeAndroid.isAvailable()) {
       void nativeAndroid.getStatus().then((st) => {
         setServerReady(st.foregroundServiceRunning);
-        if (!st.foregroundServiceRunning || !st.notificationsGranted || !st.storageGranted) {
+        if (st.foregroundServiceRunning && st.notificationsGranted && st.storageGranted) {
+          setBootComplete(true);
+          void refreshBootstrap();
+        } else {
           setSetupOpen(true);
         }
       });
+    } else {
+      setBootComplete(true);
+      void refreshBootstrap();
     }
     window.addEventListener('popstate', onPop);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
@@ -433,7 +439,7 @@ export const App: React.FC = () => {
                 </div>
               </header>
 
-              <main className="workspace-scroll" key={setupTick}>{renderPage()}</main>
+              <main className="workspace-scroll" key={setupTick}>{bootComplete ? renderPage() : null}</main>
             </div>
           </div>
         </div>
@@ -521,9 +527,11 @@ export const App: React.FC = () => {
 
       <AutoSetupWizard
         open={setupOpen}
+        blockingBoot={!bootComplete}
         onClose={() => setSetupOpen(false)}
         onReady={() => {
           setServerReady(true);
+          setBootComplete(true);
           setSetupTick((n) => n + 1);
           void refreshBootstrap();
           notify('success', 'In-App Backend & Worker Running', 'Local server active on 127.0.0.1:4000');

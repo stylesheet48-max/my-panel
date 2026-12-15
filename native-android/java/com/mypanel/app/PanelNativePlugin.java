@@ -118,12 +118,22 @@ public final class PanelNativePlugin extends Plugin {
     public void startLocalServer(PluginCall call) {
         getBridge().execute(() -> {
             try {
+                // If a healthy backend is already running (e.g. previous service/process), avoid duplicate start noise.
+                if (checkHealthEndpoint()) {
+                    JSObject res = buildStatusObject();
+                    res.put("ok", true);
+                    res.put("serverUrl", "http://127.0.0.1:4000");
+                    res.put("alreadyRunning", true);
+                    call.resolve(res);
+                    return;
+                }
+
                 Context ctx = getContext().getApplicationContext();
                 Intent svcIntent = new Intent(ctx, PanelBackendService.class);
                 ContextCompat.startForegroundService(ctx, svcIntent);
 
                 boolean healthy = false;
-                for (int i = 0; i < 20; i++) {
+                for (int i = 0; i < 25; i++) {
                     if (checkHealthEndpoint()) {
                         healthy = true;
                         break;
@@ -134,8 +144,21 @@ public final class PanelNativePlugin extends Plugin {
                 JSObject res = buildStatusObject();
                 res.put("ok", healthy);
                 res.put("serverUrl", "http://127.0.0.1:4000");
+                res.put("alreadyRunning", false);
+                if (!healthy) {
+                    res.put("warning", "Local service started but /api/health is not responding yet. If port 4000 is occupied by another process, stop it and retry.");
+                }
                 call.resolve(res);
             } catch (Exception e) {
+                // Last-resort: if server is healthy despite exception, report success.
+                if (checkHealthEndpoint()) {
+                    JSObject res = buildStatusObject();
+                    res.put("ok", true);
+                    res.put("serverUrl", "http://127.0.0.1:4000");
+                    res.put("alreadyRunning", true);
+                    call.resolve(res);
+                    return;
+                }
                 call.reject("Failed to start background server: " + e.getMessage(), e);
             }
         });

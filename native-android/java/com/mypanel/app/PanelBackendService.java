@@ -49,9 +49,14 @@ public final class PanelBackendService extends Service {
         }
 
         try {
-            httpServer.start();
-            isServiceRunning = true;
-            if (workerScheduler == null || workerScheduler.isShutdown()) {
+            if (httpServer != null && httpServer.isRunning()) {
+                isServiceRunning = true;
+            } else {
+                httpServer.start();
+                isServiceRunning = httpServer.isRunning();
+            }
+
+            if (isServiceRunning && (workerScheduler == null || workerScheduler.isShutdown())) {
                 workerScheduler = Executors.newSingleThreadScheduledExecutor();
                 workerScheduler.scheduleWithFixedDelay(() -> {
                     try {
@@ -62,8 +67,27 @@ public final class PanelBackendService extends Service {
                     }
                 }, 10, 15, TimeUnit.SECONDS);
             }
+        } catch (java.net.BindException e) {
+            // Port already in use: if an existing MY PANEL backend is already healthy, treat as running.
+            if (isLocalHealthOk()) {
+                isServiceRunning = true;
+                db.recordAudit("SYSTEM", "backend_service_already_running", "127.0.0.1:4000", "Existing healthy backend detected; skipped duplicate bind/start", "WARN", "service", null);
+            } else {
+                isServiceRunning = false;
+                db.recordAudit("SYSTEM", "backend_service_start_error", "127.0.0.1:4000", "bind failed: " + e.getMessage(), "ERROR", "service", null);
+            }
         } catch (Exception e) {
-            db.recordAudit("SYSTEM", "backend_service_start_error", "127.0.0.1:4000", e.getMessage(), "ERROR", "service", null);
+            String msg = e.getMessage() != null ? e.getMessage() : e.toString();
+            String lower = msg.toLowerCase(java.util.Locale.US);
+            if (msg.contains("EADDRINUSE") || lower.contains("address already in use")) {
+                if (isLocalHealthOk()) {
+                    isServiceRunning = true;
+                    db.recordAudit("SYSTEM", "backend_service_already_running", "127.0.0.1:4000", "Existing healthy backend detected; skipped duplicate bind/start", "WARN", "service", null);
+                    return;
+                }
+            }
+            isServiceRunning = false;
+            db.recordAudit("SYSTEM", "backend_service_start_error", "127.0.0.1:4000", msg, "ERROR", "service", null);
         }
 
         return START_STICKY;
@@ -85,6 +109,19 @@ public final class PanelBackendService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    private boolean isLocalHealthOk() {
+        try {
+            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:4000/api/health").openConnection();
+            conn.setConnectTimeout(700);
+            conn.setReadTimeout(700);
+            conn.setRequestMethod("GET");
+            int code = conn.getResponseCode();
+            return code == 200;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private void createNotificationChannel() {
