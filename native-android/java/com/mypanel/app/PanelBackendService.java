@@ -83,7 +83,7 @@ public final class PanelBackendService extends Service {
                 if (isLocalHealthOk()) {
                     isServiceRunning = true;
                     db.recordAudit("SYSTEM", "backend_service_already_running", "127.0.0.1:4000", "Existing healthy backend detected; skipped duplicate bind/start", "WARN", "service", null);
-                    return;
+                    return START_STICKY;
                 }
             }
             isServiceRunning = false;
