@@ -430,91 +430,91 @@ export const App: React.FC = () => {
                       <LogOut size={15} />
                     </button>
                   )}
-
-                  {notifOpen && (
-                    <div
-                      className="notif-popover animate-enter"
-                      role="dialog"
-                      aria-modal="true"
-                      aria-label="Notifications"
-                      onClick={() => setNotifOpen(false)}
-                    >
-                      <div className="notif-sheet" onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span className="icon-pill-sm" style={{ background: 'rgba(236,72,153,0.16)', color: '#db2777' }}>
-                              <Bell size={14} />
-                            </span>
-                            <strong style={{ fontSize: '0.96rem' }}>Notifications ({notifications.length})</strong>
-                          </div>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            {notifications.length > 0 && (
-                              <button
-                                type="button"
-                                className="btn"
-                                style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.75rem' }}
-                                onClick={() => setNotifications([])}
-                              >
-                                Clear All
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="btn"
-                              style={{ minHeight: 30, padding: '4px 8px' }}
-                              onClick={() => setNotifOpen(false)}
-                              aria-label="Close notifications"
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        </div>
-                        {notifications.length === 0 ? (
-                          <div className="glass-subcard" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', textAlign: 'center', padding: 18 }}>
-                            No alerts or notifications right now.
-                          </div>
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '60dvh', overflowY: 'auto' }}>
-                            {notifications.map((n) => (
-                              <div
-                                key={n.id}
-                                className="glass-subcard"
-                                style={{
-                                  padding: 10,
-                                  background:
-                                    n.kind === 'error'
-                                      ? 'rgba(254, 242, 242, 0.96)'
-                                      : n.kind === 'success'
-                                      ? 'rgba(236, 253, 245, 0.96)'
-                                      : 'rgba(248, 250, 252, 0.96)',
-                                  borderColor:
-                                    n.kind === 'error'
-                                      ? 'rgba(239, 68, 68, 0.28)'
-                                      : n.kind === 'success'
-                                      ? 'rgba(16, 185, 129, 0.28)'
-                                      : 'rgba(148, 163, 184, 0.28)',
-                                }}
-                              >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                                  <span style={{ fontWeight: 700, fontSize: '0.82rem' }}>{n.title}</span>
-                                  <span className={`badge ${n.kind === 'error' ? 'badge-err' : n.kind === 'success' ? 'badge-ok' : 'badge-neutral'}`}>
-                                    {n.kind}
-                                  </span>
-                                </div>
-                                {n.detail && <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 3 }}>{n.detail}</div>}
-                                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: 3 }}>{n.time}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
                 </div>
               </header>
 
               <main className="workspace-scroll" key={setupTick}>{renderPage()}</main>
             </div>
+          </div>
+        </div>
+      )}
+
+      {notifOpen && (
+        <div
+          className="notif-popover animate-enter"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Notifications"
+          onClick={() => setNotifOpen(false)}
+        >
+          <div className="notif-sheet" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="icon-pill-sm" style={{ background: 'rgba(236,72,153,0.16)', color: '#db2777' }}>
+                  <Bell size={14} />
+                </span>
+                <strong style={{ fontSize: '0.96rem' }}>Notifications ({notifications.length})</strong>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {notifications.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.75rem' }}
+                    onClick={() => setNotifications([])}
+                  >
+                    Clear All
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ minHeight: 30, padding: '4px 8px' }}
+                  onClick={() => setNotifOpen(false)}
+                  aria-label="Close notifications"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+            {notifications.length === 0 ? (
+              <div className="glass-subcard" style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', textAlign: 'center', padding: 18 }}>
+                No alerts or notifications right now.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '60dvh', overflowY: 'auto' }}>
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className="glass-subcard"
+                    style={{
+                      padding: 10,
+                      background:
+                        n.kind === 'error'
+                          ? 'rgba(254, 242, 242, 0.96)'
+                          : n.kind === 'success'
+                          ? 'rgba(236, 253, 245, 0.96)'
+                          : 'rgba(248, 250, 252, 0.96)',
+                      borderColor:
+                        n.kind === 'error'
+                          ? 'rgba(239, 68, 68, 0.28)'
+                          : n.kind === 'success'
+                          ? 'rgba(16, 185, 129, 0.28)'
+                          : 'rgba(148, 163, 184, 0.28)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.82rem' }}>{n.title}</span>
+                      <span className={`badge ${n.kind === 'error' ? 'badge-err' : n.kind === 'success' ? 'badge-ok' : 'badge-neutral'}`}>
+                        {n.kind}
+                      </span>
+                    </div>
+                    {n.detail && <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 3 }}>{n.detail}</div>}
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: 3 }}>{n.time}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
